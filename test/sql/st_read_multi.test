@@ -102,6 +102,20 @@ SELECT count(1) FROM ST_Read_Multi('test/data/many_rows/points_*.shp', encoding=
 ----
 Invalid Input Error: Unknown encoding label in 'encoding' option: NO_SUCH_ENCODING
 
+# Shapefile: the shape of a .dbf record flagged as deleted is skipped, and the other records
+# stay on their own geometries (fixtures from generate_test_data_deleted_records.py)
+query III
+SELECT geometry, id, name FROM ST_Read_Multi('test/data/shapefile_deleted_record/second_deleted.shp');
+----
+POINT (1 1)	1.0	one
+POINT (3 3)	3.0	three
+
+# Shapefile: all records are deleted
+query I
+SELECT count(1) FROM ST_Read_Multi('test/data/shapefile_deleted_record/all_deleted.shp');
+----
+0
+
 # GeoPackage with DATE and DATETIME columns
 query IIII
 SELECT geom, name, event_date, event_datetime FROM ST_Read_Multi('test/data/dates.gpkg');
