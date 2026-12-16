@@ -21,7 +21,7 @@ This extension is to import multiple files e.g. `ST_Read_Multi('path/to/*.geojso
 
 ## Requirements
 
-- DuckDB v2.0.0. The extension is built on the C API v2 via [`duckdb-neo`](https://crates.io/crates/duckdb-neo)
+- DuckDB v2.0.1. The extension is built on the C API v2 via [`duckdb-neo`](https://crates.io/crates/duckdb-neo)
   and is pinned to the exact DuckDB version it was built for (`TARGET_DUCKDB_VERSION` in the `Makefile`).
 
 ## Usages
