@@ -73,3 +73,28 @@ COPY t_order_a TO 'test/data/shapefile_column_order/different_type/a.shp'
     WITH (FORMAT GDAL, DRIVER 'ESRI Shapefile', LAYER_CREATION_OPTIONS 'ENCODING=UTF-8');
 COPY (SELECT * REPLACE ('two' AS fid) FROM t_order_b) TO 'test/data/shapefile_column_order/different_type/b.shp'
     WITH (FORMAT GDAL, DRIVER 'ESRI Shapefile', LAYER_CREATION_OPTIONS 'ENCODING=UTF-8');
+
+-- Shapefiles to test that a file with no rows doesn't stop the scan.
+-- The directories under test/data/shapefile_empty/ must exist.
+CREATE TABLE t_empty AS
+    SELECT * FROM (VALUES
+        (ST_Point(1, 2), 1.0, 'name-1'),
+        (ST_Point(3, 4), 2.0, 'name-2'),
+        (ST_Point(5, 6), 3.0, 'name-3'),
+        (ST_Point(7, 8), 4.0, 'name-4'),
+        (ST_Point(9, 10), 5.0, 'name-5')
+    ) t(geom, fid, name);
+
+-- the first file has no rows
+COPY (FROM t_empty WHERE false) TO 'test/data/shapefile_empty/first/a.shp'
+    WITH (FORMAT GDAL, DRIVER 'ESRI Shapefile', LAYER_CREATION_OPTIONS 'ENCODING=UTF-8');
+COPY (FROM t_empty WHERE fid <= 2) TO 'test/data/shapefile_empty/first/b.shp'
+    WITH (FORMAT GDAL, DRIVER 'ESRI Shapefile', LAYER_CREATION_OPTIONS 'ENCODING=UTF-8');
+
+-- the file in the middle has no rows
+COPY (FROM t_empty WHERE fid <= 2) TO 'test/data/shapefile_empty/middle/a.shp'
+    WITH (FORMAT GDAL, DRIVER 'ESRI Shapefile', LAYER_CREATION_OPTIONS 'ENCODING=UTF-8');
+COPY (FROM t_empty WHERE false) TO 'test/data/shapefile_empty/middle/b.shp'
+    WITH (FORMAT GDAL, DRIVER 'ESRI Shapefile', LAYER_CREATION_OPTIONS 'ENCODING=UTF-8');
+COPY (FROM t_empty WHERE fid > 2) TO 'test/data/shapefile_empty/middle/c.shp'
+    WITH (FORMAT GDAL, DRIVER 'ESRI Shapefile', LAYER_CREATION_OPTIONS 'ENCODING=UTF-8');

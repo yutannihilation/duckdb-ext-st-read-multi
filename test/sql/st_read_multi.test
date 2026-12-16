@@ -160,3 +160,20 @@ statement error
 FROM ST_Read_Multi('test/data/shapefile_column_order/different_type/*.shp');
 ----
 Invalid Input Error: Schema mismatch in test/data/shapefile_column_order/different_type/b.shp: column 'fid' has type Varchar, expected Double
+
+# Shapefile: the first file has no rows; the file after it is still read
+query III
+SELECT * EXCLUDE (".filename") FROM ST_Read_Multi('test/data/shapefile_empty/first/*.shp');
+----
+POINT (1 2)	1.0	name-1
+POINT (3 4)	2.0	name-2
+
+# Shapefile: the file in the middle has no rows; the file after it is still read
+query III
+SELECT * EXCLUDE (".filename") FROM ST_Read_Multi('test/data/shapefile_empty/middle/*.shp');
+----
+POINT (1 2)	1.0	name-1
+POINT (3 4)	2.0	name-2
+POINT (5 6)	3.0	name-3
+POINT (7 8)	4.0	name-4
+POINT (9 10)	5.0	name-5
