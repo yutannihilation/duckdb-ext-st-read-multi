@@ -173,9 +173,9 @@ dependencies = [
 
 [[package]]
 name = "duckdb-loadable-macros"
-version = "1.20000.1"
+version = "1.20001.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b32811c4e80a8576ca8cfe7583a03750d6cfe9c9a7b08a555e7ed7c8833026a"
+checksum = "66b219c2c2c2ca1e3124d88a126cd4fd77f4b153f1dfc2e8809af34171154835"
 dependencies = [
  "darling",
  "proc-macro2",
@@ -185,9 +185,9 @@ dependencies = [
 
 [[package]]
 name = "duckdb-neo"
-version = "0.20000.1"
+version = "0.20001.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c9a411d6dc0ca49a8bad11bd770d1f479db13c6ad05018994fbeae007e32eb2b"
+checksum = "670b94ec352db2f565dc68910a053478afb80e0604fac01e9521eb8ef23172ca"
 dependencies = [
  "duckdb-loadable-macros",
  "libduckdb-sys",
@@ -496,9 +496,9 @@ checksum = "d750af042f7ef4f724306de029d18836c26c1765a54a6a3f094cbd23a7267ffa"
 
 [[package]]
 name = "libduckdb-sys"
-version = "1.20000.1"
+version = "1.20001.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0140448c472968ee5cf5ba697435deebe558b366ef1e5c080d24d9696b600725"
+checksum = "d1c27e11ec482b43f1e55c782835ec441b3f188a065bfa0d8962b1ba678711ed"
 dependencies = [
  "flate2",
  "pkg-config",

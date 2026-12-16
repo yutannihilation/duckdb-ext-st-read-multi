@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] (ReleaseDate)
 
 ### Changed
-- Migrate to `duckdb-neo` (DuckDB C API v2) and target DuckDB v2.0.0.
+- Migrate to `duckdb-neo` (DuckDB C API v2) and target DuckDB v2.0.1.
 - **Breaking:** shapefile: Keep the field order of the `.dbf` file instead of sorting the
   attribute columns by name. When multiple Shapefiles are read, the order of the first file
   is used, and the other files may have the same fields in a different order.

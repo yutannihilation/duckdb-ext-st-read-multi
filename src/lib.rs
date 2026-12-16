@@ -4,14 +4,14 @@ mod shapefile;
 mod types;
 mod utils;
 
-use std::{path::PathBuf, sync::Mutex};
+use std::{num::NonZeroUsize, path::PathBuf, sync::Mutex};
 
 use duckdb_loadable_macros::duckdb_entrypoint_c_api_v2;
 use duckdb_neo::{
     DuckDBType, Result,
-    bind_arguments::BindArgument,
+    bind_arguments::BindArguments,
     connection::Context,
-    data_chunk::{DataChunk, DataChunkRef},
+    data_chunk::DataChunk,
     error::Error,
     extension::Extension,
     signature::{
@@ -22,7 +22,7 @@ use duckdb_neo::{
         TableFunctionCallbacks,
     },
     types::{BlobValue, DateValue, TimestampValue},
-    vector::{Unknown, WritableVectorElement},
+    vector::{Unknown, VectorWriter, WritableNativeElement},
 };
 use glob::glob;
 
@@ -65,11 +65,11 @@ fn to_duckdb_error(error: Box<dyn std::error::Error>) -> Error {
 }
 
 /// Read a constant VARCHAR argument; SQL NULL and an omitted named parameter give `None`.
-fn string_argument(arguments: &[BindArgument], index: usize) -> Result<Option<String>> {
-    match arguments
-        .get(index)
-        .and_then(|argument| argument.value.as_ref())
-    {
+fn string_argument(arguments: &BindArguments<'_>, index: usize) -> Result<Option<String>> {
+    if index >= arguments.len()? {
+        return Ok(None);
+    }
+    match arguments.arg(index)?.value()? {
         Some(value) => value.get::<String>(),
         None => Ok(None),
     }
@@ -85,7 +85,7 @@ impl TableFunctionCallbacks for StReadMulti {
     fn bind(
         &self,
         context: &Context,
-        arguments: Vec<BindArgument>,
+        arguments: BindArguments<'_>,
         bind_handle: BindFunctionHandle<'_>,
     ) -> Result<Self::BindData> {
         let path_pattern = string_argument(&arguments, ARG_PATH)?
@@ -105,21 +105,31 @@ impl TableFunctionCallbacks for StReadMulti {
 
     fn init_global_state(
         &self,
-        _bind_data: &Self::BindData,
         _context: &Context,
+        _bind_data: &Self::BindData,
         _column_data: InitColumnData<'_>,
-    ) -> Result<(Option<Self::GlobalState>, Option<usize>)> {
+    ) -> Result<Option<Self::GlobalState>> {
+        Ok(Some(Mutex::new(Cursor::new())))
+    }
+
+    fn max_threads(
+        &self,
+        _context: &Context,
+        _bind_data: &Self::BindData,
+        _global_state: Option<&Self::GlobalState>,
+        _column_data: InitColumnData<'_>,
+    ) -> Result<Option<NonZeroUsize>> {
         // The cursor is advanced sequentially, so the scan runs on one thread.
-        Ok((Some(Mutex::new(Cursor::new())), Some(1)))
+        Ok(NonZeroUsize::new(1))
     }
 
     fn exec(
         &self,
-        bind_data: &Self::BindData,
-        global_state: Option<&Self::GlobalState>,
-        _local_state: Option<&mut Self::LocalState>,
         context: &Context,
-        mut output: DataChunkRef<'_>,
+        bind_data: &Self::BindData,
+        _local_state: Option<&mut Self::LocalState>,
+        global_state: Option<&Self::GlobalState>,
+        output: &mut DataChunk<'_>,
         _column_info: ExecColumnInfo<'_>,
     ) -> Result<()> {
         let cursor = global_state.ok_or_else(|| Error::invalid_input("Missing global state"))?;
@@ -128,8 +138,7 @@ impl TableFunctionCallbacks for StReadMulti {
             .map_err(|_| Error::invalid_input("Failed to acquire the lock of the cursor"))?;
         let chunk_size = VECTOR_SIZE.min(output.capacity()?);
 
-        exec_inner(bind_data, &mut cursor, context, &mut output, chunk_size)
-            .map_err(to_duckdb_error)
+        exec_inner(bind_data, &mut cursor, context, output, chunk_size).map_err(to_duckdb_error)
     }
 }
 
@@ -312,7 +321,7 @@ impl ChunkBuffer {
     /// Write every column to `output`. `types` gives the logical type of each column.
     fn write(
         &self,
-        output: &mut DataChunkRef<'_>,
+        output: &mut DataChunk<'_>,
         context: &Context,
         types: impl Iterator<Item = ColumnType>,
     ) -> BoxResult<()> {
@@ -324,41 +333,53 @@ impl ChunkBuffer {
 }
 
 fn write_column(
-    output: &mut DataChunkRef<'_>,
+    output: &mut DataChunk<'_>,
     context: &Context,
     index: usize,
     column_type: ColumnType,
     cells: &[Cell],
 ) -> BoxResult<()> {
     match column_type {
-        ColumnType::Boolean => write_typed::<bool>(output, index, cells, |cell| match cell {
-            Cell::Boolean(v) => Some(*v),
-            _ => None,
-        }),
-        ColumnType::Integer => write_typed::<i32>(output, index, cells, |cell| match cell {
-            Cell::Integer(v) => Some(*v),
-            _ => None,
-        }),
-        ColumnType::Double => write_typed::<f64>(output, index, cells, |cell| match cell {
-            Cell::Double(v) => Some(*v),
-            _ => None,
-        }),
-        ColumnType::Varchar => write_typed::<String>(output, index, cells, |cell| match cell {
-            Cell::Varchar(v) => Some(v.as_str()),
-            _ => None,
-        }),
-        ColumnType::Blob => write_typed::<BlobValue>(output, index, cells, |cell| match cell {
-            Cell::Blob(v) => Some(v.as_slice()),
-            _ => None,
-        }),
-        ColumnType::Date => write_typed::<DateValue>(output, index, cells, |cell| match cell {
-            Cell::Date(v) => Some(DateValue(*v)),
-            _ => None,
-        }),
+        ColumnType::Boolean => {
+            write_typed::<bool>(output, index, cells, |writer, row, cell| match cell {
+                Cell::Boolean(v) => writer.set(row, v),
+                _ => writer.set_null(row),
+            })
+        }
+        ColumnType::Integer => {
+            write_typed::<i32>(output, index, cells, |writer, row, cell| match cell {
+                Cell::Integer(v) => writer.set(row, v),
+                _ => writer.set_null(row),
+            })
+        }
+        ColumnType::Double => {
+            write_typed::<f64>(output, index, cells, |writer, row, cell| match cell {
+                Cell::Double(v) => writer.set(row, v),
+                _ => writer.set_null(row),
+            })
+        }
+        ColumnType::Varchar => {
+            write_typed::<String>(output, index, cells, |writer, row, cell| match cell {
+                Cell::Varchar(v) => writer.set(row, v),
+                _ => writer.set_null(row),
+            })
+        }
+        ColumnType::Blob => {
+            write_typed::<BlobValue>(output, index, cells, |writer, row, cell| match cell {
+                Cell::Blob(v) => writer.set(row, v),
+                _ => writer.set_null(row),
+            })
+        }
+        ColumnType::Date => {
+            write_typed::<DateValue>(output, index, cells, |writer, row, cell| match cell {
+                Cell::Date(v) => writer.set(row, &DateValue(*v)),
+                _ => writer.set_null(row),
+            })
+        }
         ColumnType::Timestamp => {
-            write_typed::<TimestampValue>(output, index, cells, |cell| match cell {
-                Cell::Timestamp(v) => Some(TimestampValue(*v)),
-                _ => None,
+            write_typed::<TimestampValue>(output, index, cells, |writer, row, cell| match cell {
+                Cell::Timestamp(v) => writer.set(row, &TimestampValue(*v)),
+                _ => writer.set_null(row),
             })
         }
         ColumnType::Geometry => {
@@ -371,36 +392,39 @@ fn write_column(
                 vector.set_size(cells.len())?;
                 let mut writer = vector.writer()?;
                 for (row, cell) in cells.iter().enumerate() {
-                    let value = match cell {
-                        Cell::Blob(v) => Some(v.as_slice()),
-                        _ => None,
-                    };
-                    writer.set(row, value)?;
+                    match cell {
+                        Cell::Blob(v) => writer.set(row, v)?,
+                        _ => writer.set_null(row)?,
+                    }
                 }
             }
             let source = scratch.get_vector_at::<BlobValue>(0)?;
-            output
-                .get_vector_at_mut::<Unknown>(index)?
-                .cast_rows(source, context)?;
+            // SAFETY: `output` may share storage with `scratch` after the cast. `scratch` is
+            // never written or resized again; it is only dropped when this match arm ends.
+            unsafe {
+                output
+                    .get_vector_at_mut::<Unknown>(index)?
+                    .cast_rows(source, context)?;
+            }
             Ok(())
         }
     }
 }
 
 fn write_typed<T>(
-    output: &mut DataChunkRef<'_>,
+    output: &mut DataChunk<'_>,
     index: usize,
     cells: &[Cell],
-    to_value: impl for<'c> Fn(&'c Cell) -> Option<T::Write<'c>>,
+    set: impl Fn(&mut VectorWriter<'_, T>, usize, &Cell) -> Result<()>,
 ) -> BoxResult<()>
 where
-    T: WritableVectorElement,
+    T: WritableNativeElement,
 {
     let mut vector = output.get_vector_at_mut::<T>(index)?;
     vector.set_size(cells.len())?;
     let mut writer = vector.writer()?;
     for (row, cell) in cells.iter().enumerate() {
-        writer.set(row, to_value(cell))?;
+        set(&mut writer, row, cell)?;
     }
     Ok(())
 }
@@ -409,7 +433,7 @@ fn exec_inner(
     bind_data: &StReadMultiBindData,
     cursor: &mut Cursor,
     context: &Context,
-    output: &mut DataChunkRef<'_>,
+    output: &mut DataChunk<'_>,
     chunk_size: usize,
 ) -> BoxResult<()> {
     match bind_data {
@@ -709,7 +733,7 @@ pub fn register(extension: &Extension) -> Result<()> {
     .register(extension)
 }
 
-#[duckdb_entrypoint_c_api_v2(extension_name = "st_read_multi", api_version = "2.0.0")]
+#[duckdb_entrypoint_c_api_v2(extension_name = "st_read_multi", api_version = "2.0.1")]
 pub fn entrypoint(extension: &Extension) -> Result<()> {
     register(extension)
 }
