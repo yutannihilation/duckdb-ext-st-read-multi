@@ -417,6 +417,13 @@ fn exec_inner(
         //     GeoJSON          //
         // ==================== //
         StReadMultiBindData::GeoJson(bind_data_inner) => {
+            // A source with no features would give a 0-row chunk, which DuckDB takes as the
+            // end of the scan. Skip such sources so that the ones after them are still read.
+            cursor.source_idx += bind_data_inner.sources[cursor.source_idx..]
+                .iter()
+                .take_while(|s| s.features.is_empty())
+                .count();
+
             // If there's no remaining data source, leave the chunk empty to tell DuckDB it's over.
             if cursor.source_idx >= bind_data_inner.sources.len() {
                 return Ok(());
@@ -587,6 +594,12 @@ fn exec_inner(
         //     Shapefile        //
         // ==================== //
         StReadMultiBindData::Shapefile(bind_data_inner) => {
+            // Skip sources with no rows, for the same reason as in the GeoJSON branch.
+            cursor.source_idx += bind_data_inner.sources[cursor.source_idx..]
+                .iter()
+                .take_while(|s| s.rows.is_empty())
+                .count();
+
             if cursor.source_idx >= bind_data_inner.sources.len() {
                 return Ok(());
             }

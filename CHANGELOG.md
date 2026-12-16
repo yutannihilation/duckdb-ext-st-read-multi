@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - shapefile: A schema mismatch error now names the missing or unexpected column, and a
   `.dbf` file that repeats a field name is rejected with an error naming the file.
 
+### Fixed
+- Read the files after a GeoJSON or Shapefile file with no rows in a glob. The scan stopped at
+  the empty file, so the files after it were silently not read.
+
 ## [v0.0.5] (2026-04-02)
 
 - gpkg: Fix support on DATE and DATETIME (#49).
