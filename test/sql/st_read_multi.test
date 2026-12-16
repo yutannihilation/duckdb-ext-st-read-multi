@@ -109,3 +109,40 @@ SELECT geom, name, event_date, event_datetime FROM ST_Read_Multi('test/data/date
 POINT (0 0)	event1	2024-01-15	2024-01-15 10:30:00
 POINT (1 1)	event2	2024-06-30	2024-06-30 23:59:59.999
 POINT (2 2)	event3	NULL	NULL
+
+# Shapefile: columns are in the order of the fields in the .dbf file, not in name order
+query I
+SELECT column_name FROM (DESCRIBE FROM ST_Read_Multi('test/data/shapefile_column_order/single/points.shp'));
+----
+geometry
+fid
+SP_ID
+建物ID
+KeyCode
+AreaSerach
+.filename
+
+# Shapefile: the same fields in a different order; the order of the first file is used
+query IIII
+SELECT * EXCLUDE (".filename") FROM ST_Read_Multi('test/data/shapefile_column_order/reordered/*.shp');
+----
+POINT (1 2)	1.0	sp-a	name-a
+POINT (3 4)	2.0	sp-b	name-b
+
+# Shapefile: a field is missing in the second file
+statement error
+FROM ST_Read_Multi('test/data/shapefile_column_order/missing_column/*.shp');
+----
+Invalid Input Error: Schema mismatch in test/data/shapefile_column_order/missing_column/b.shp: column 'name' is missing
+
+# Shapefile: the second file has an extra field
+statement error
+FROM ST_Read_Multi('test/data/shapefile_column_order/extra_column/*.shp');
+----
+Invalid Input Error: Schema mismatch in test/data/shapefile_column_order/extra_column/b.shp: unexpected column 'extra'
+
+# Shapefile: a field has a different type in the second file
+statement error
+FROM ST_Read_Multi('test/data/shapefile_column_order/different_type/*.shp');
+----
+Invalid Input Error: Schema mismatch in test/data/shapefile_column_order/different_type/b.shp: column 'fid' has type Varchar, expected Double

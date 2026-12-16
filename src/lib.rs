@@ -34,7 +34,10 @@ use crate::{
         Cell, ColumnSpec, ColumnType, Cursor, GeoJsonBindData, GpkgBindData, ShapefileBindData,
         StReadMultiBindData,
     },
-    utils::{expand_tilde, is_geojson, is_gpkg, is_shp, validate_schema},
+    utils::{
+        expand_tilde, is_geojson, is_gpkg, is_shp, validate_schema, validate_schema_by_name,
+        validate_unique_names,
+    },
 };
 
 /// The number of rows read from a data source per `exec` call. DuckDB's default vector
@@ -256,9 +259,14 @@ fn bind_inner(
             let source = ShapefileDataSource::new(&path, specified_encoding.clone())?;
             let column_specs_local = source.column_specs.clone();
 
+            // A .dbf file can repeat a field name, but the columns are identified by name.
+            validate_unique_names(&column_specs_local, &path)?;
+
             if let Some(existing_specs) = &column_specs {
-                validate_schema(existing_specs, &column_specs_local, &path)?;
+                // Rows are filled by name, so the fields may be in a different order.
+                validate_schema_by_name(existing_specs, &column_specs_local, &path)?;
             } else {
+                // The first file decides the order of the columns.
                 let _ = column_specs.insert(column_specs_local);
             }
 
