@@ -47,12 +47,39 @@ impl ShapefileDataSource {
             .collect();
         column_specs.sort_by(|a, b| a.name.cmp(&b.name));
 
-        let shape_reader = ::shapefile::ShapeReader::from_path(path)?;
-        let mut reader = ::shapefile::Reader::new(shape_reader, dbf_reader);
+        let mut shape_reader = ::shapefile::ShapeReader::from_path(path)?;
+        let mut dbf_reader = dbf_reader;
+
+        // `shapefile::Reader::iter_shapes_and_records()` is not used here: the record iterator
+        // of dbase skips the records flagged as deleted while the shape iterator returns every
+        // shape, so the pairs get out of step after the first deleted record. Pair them by
+        // index instead, and drop the shape of a deleted record as GDAL does.
+        let dbf_header = dbf_reader.header();
+        // Not `size_of_record` of the header, which is a u16: the record iterator advances by
+        // the sum of the field lengths, which can be larger.
+        let fields_size: i64 = dbf_reader
+            .fields()
+            .iter()
+            .map(|field| i64::from(field.length()))
+            .sum();
+        let deleted = read_deletion_flags(
+            &dbf_path,
+            dbf_header.offset_to_first_record,
+            fields_size,
+            dbf_header.num_records,
+        )?;
+        let mut records = dbf_reader.iter_records();
 
         let mut rows: Vec<ShapefileRow> = Vec::new();
-        for shape_record in reader.iter_shapes_and_records() {
-            let (shape, record) = shape_record?;
+        for (index, shape) in shape_reader.iter_shapes().enumerate() {
+            let shape = shape?;
+            if deleted.get(index).copied().unwrap_or(false) {
+                continue;
+            }
+            let Some(record) = records.next() else {
+                break;
+            };
+            let record = record.map_err(::shapefile::Error::DbaseError)?;
             rows.push(ShapefileRow {
                 geometry: shape_to_wkb(shape)?,
                 record,
@@ -82,6 +109,38 @@ impl From<::shapefile::dbase::FieldType> for ColumnType {
             FieldType::Date => Self::Date,
         }
     }
+}
+
+/// Reads the deletion flag (the first byte) of each record of a .dbf file, `true` meaning
+/// deleted. `fields_size` is the size of a record without its deletion flag.
+///
+/// If the file ends before `num_records` records, the result is shorter than `num_records`;
+/// reading the missing records is left to fail in the record iterator.
+fn read_deletion_flags(
+    dbf_path: &Path,
+    offset_to_first_record: u16,
+    fields_size: i64,
+    num_records: u32,
+) -> std::io::Result<Vec<bool>> {
+    use std::io::{ErrorKind, Read, Seek, SeekFrom};
+
+    const DELETED: u8 = 0x2A;
+
+    let mut reader = std::io::BufReader::new(std::fs::File::open(dbf_path)?);
+    reader.seek(SeekFrom::Start(offset_to_first_record.into()))?;
+
+    let mut flags = Vec::new();
+    let mut flag = [0u8; 1];
+    for _ in 0..num_records {
+        match reader.read_exact(&mut flag) {
+            Ok(()) => flags.push(flag[0] == DELETED),
+            Err(e) if e.kind() == ErrorKind::UnexpectedEof => break,
+            Err(e) => return Err(e),
+        }
+        reader.seek_relative(fields_size)?;
+    }
+
+    Ok(flags)
 }
 
 fn shape_to_wkb(shape: ::shapefile::Shape) -> Result<Option<Vec<u8>>, Box<dyn std::error::Error>> {
