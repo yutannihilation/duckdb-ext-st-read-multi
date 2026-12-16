@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Migrate to `duckdb-neo` (DuckDB C API v2) and target DuckDB v2.0.0.
+- **Breaking:** shapefile: Keep the field order of the `.dbf` file instead of sorting the
+  attribute columns by name. When multiple Shapefiles are read, the order of the first file
+  is used, and the other files may have the same fields in a different order.
+  Queries that rely on the position of the columns (e.g. `INSERT INTO ... SELECT *` or
+  `UNION ALL`) need to name the columns or use `BY NAME`.
+- shapefile: A schema mismatch error now names the missing or unexpected column, and a
+  `.dbf` file that repeats a field name is rejected with an error naming the file.
 
 ## [v0.0.5] (2026-04-02)
 

@@ -37,7 +37,8 @@ impl ShapefileDataSource {
             None => ::shapefile::dbase::Reader::from_path(&dbf_path)?,
         };
 
-        let mut column_specs: Vec<ColumnSpec> = dbf_reader
+        // Not sorted: the columns keep the field order of the .dbf file.
+        let column_specs: Vec<ColumnSpec> = dbf_reader
             .fields()
             .iter()
             .map(|field| ColumnSpec {
@@ -45,7 +46,6 @@ impl ShapefileDataSource {
                 column_type: field.field_type().into(),
             })
             .collect();
-        column_specs.sort_by(|a, b| a.name.cmp(&b.name));
 
         let shape_reader = ::shapefile::ShapeReader::from_path(path)?;
         let mut reader = ::shapefile::Reader::new(shape_reader, dbf_reader);
